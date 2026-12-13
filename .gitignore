@@ -1,0 +1,17 @@
+# Build output
+bin/
+obj/
+
+# IDE
+.vs/
+.vscode/
+*.user
+*.suo
+
+# Local environment / secrets
+.env
+.env.*
+!.env.example
+
+# Logs
+*.log
