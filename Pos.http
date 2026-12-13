@@ -1,0 +1,198 @@
+@host = http://localhost:5080
+@managerToken = paste-manager-token
+@cashierToken = paste-cashier-token
+@orderToken = paste-order-access-token
+@tableQr = paste-table-qr-token
+@menuId = paste-menu-id
+@orderId = paste-order-id
+
+### Health
+GET {{host}}/health
+
+### Login manager
+# @name managerLogin
+POST {{host}}/api/v1/auth/login
+Content-Type: application/json
+
+{
+  "email": "manager@pos.local",
+  "password": "change-me-at-least-8-chars"
+}
+
+### Login cashier
+POST {{host}}/api/v1/auth/login
+Content-Type: application/json
+
+{
+  "email": "cashier@pos.local",
+  "password": "Cashier123!"
+}
+
+### Me
+GET {{host}}/api/v1/auth/me
+Authorization: Bearer {{managerToken}}
+
+### Public: resolve table QR
+GET {{host}}/api/v1/public/tables/{{tableQr}}
+
+### Public: categories
+GET {{host}}/api/v1/public/categories
+
+### Public: menus
+GET {{host}}/api/v1/public/menus
+
+### Manager: list categories
+GET {{host}}/api/v1/manager/categories?includeInactive=true
+Authorization: Bearer {{managerToken}}
+
+### Manager: create category
+POST {{host}}/api/v1/manager/categories
+Authorization: Bearer {{managerToken}}
+Content-Type: application/json
+
+{
+  "name": "Makanan",
+  "description": "Menu utama",
+  "isActive": true
+}
+
+### Manager: create menu
+POST {{host}}/api/v1/manager/menus
+Authorization: Bearer {{managerToken}}
+Content-Type: application/json
+
+{
+  "categoryId": "paste-category-id",
+  "name": "Nasi Goreng",
+  "description": "Spesial",
+  "price": 25000,
+  "imageUrl": null,
+  "isAvailable": true
+}
+
+### Manager: list tables
+GET {{host}}/api/v1/manager/tables?includeInactive=true
+Authorization: Bearer {{managerToken}}
+
+### Manager: create table
+POST {{host}}/api/v1/manager/tables
+Authorization: Bearer {{managerToken}}
+Content-Type: application/json
+
+{
+  "tableNumber": "01",
+  "isActive": true
+}
+
+### Manager: create cashier
+POST {{host}}/api/v1/manager/cashiers
+Authorization: Bearer {{managerToken}}
+Content-Type: application/json
+
+{
+  "name": "Cashier One",
+  "email": "cashier@pos.local",
+  "password": "Cashier123!",
+  "isActive": true
+}
+
+### Public: create QR order
+# @name createPublicOrder
+POST {{host}}/api/v1/public/orders
+Content-Type: application/json
+
+{
+  "qrToken": "{{tableQr}}",
+  "items": [
+    { "menuId": "{{menuId}}", "quantity": 2, "notes": "Pedas" }
+  ]
+}
+
+### Public: choose cash payment
+POST {{host}}/api/v1/public/orders/{{orderId}}/payments
+Content-Type: application/json
+X-Order-Token: {{orderToken}}
+
+{
+  "method": "Cash"
+}
+
+### Public: get order status
+GET {{host}}/api/v1/public/orders/{{orderId}}
+X-Order-Token: {{orderToken}}
+
+### Cashier: list pending orders
+GET {{host}}/api/v1/cashier/orders?status=Pending&page=1&pageSize=20
+Authorization: Bearer {{cashierToken}}
+
+### Cashier: confirm cash payment
+POST {{host}}/api/v1/cashier/orders/{{orderId}}/confirm-cash
+Authorization: Bearer {{cashierToken}}
+
+### Cashier: move order status Cooking -> Ready
+PATCH {{host}}/api/v1/cashier/orders/{{orderId}}/status
+Authorization: Bearer {{cashierToken}}
+Content-Type: application/json
+
+{
+  "status": "Ready",
+  "note": "Pesanan siap diantar"
+}
+
+### Cashier: create manual order
+POST {{host}}/api/v1/cashier/orders
+Authorization: Bearer {{cashierToken}}
+Content-Type: application/json
+
+{
+  "orderType": "Takeaway",
+  "tableId": null,
+  "paymentMethod": "Cash",
+  "items": [
+    { "menuId": "{{menuId}}", "quantity": 1, "notes": null }
+  ]
+}
+
+### Cashier: record cash income
+POST {{host}}/api/v1/cashier/cash-transactions
+Authorization: Bearer {{cashierToken}}
+Content-Type: application/json
+
+{
+  "type": "Income",
+  "amount": 50000,
+  "description": "Modal kas awal"
+}
+
+### Cashier: cash transactions
+GET {{host}}/api/v1/cashier/cash-transactions?page=1&pageSize=20
+Authorization: Bearer {{cashierToken}}
+
+### Cashier: reprint receipt
+POST {{host}}/api/v1/cashier/orders/{{orderId}}/receipt/reprint
+Authorization: Bearer {{cashierToken}}
+
+### Manager: sales report
+GET {{host}}/api/v1/manager/reports/sales
+Authorization: Bearer {{managerToken}}
+
+### Manager: cash report
+GET {{host}}/api/v1/manager/reports/cash
+Authorization: Bearer {{managerToken}}
+
+### Manager: audit logs
+GET {{host}}/api/v1/manager/audit-logs?page=1&pageSize=20
+Authorization: Bearer {{managerToken}}
+
+### Webhook example (signature must be HMAC-SHA256 of the raw body with PAYMENT_WEBHOOK_SECRET)
+POST {{host}}/api/v1/webhooks/payments/Simulated
+Content-Type: application/json
+X-Webhook-Signature: sha256=paste-hex-signature
+
+{
+  "eventId": "evt-1",
+  "providerReference": "SIM-paste-reference",
+  "amount": 50000,
+  "currency": "IDR",
+  "status": "paid"
+}
