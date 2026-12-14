@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Npgsql;
 using Pos.Domain.Entities;
 using Pos.Domain.Enums;
 
@@ -8,27 +9,54 @@ namespace Pos.Infrastructure.Persistence;
 
 public static class DbSeeder
 {
+    // Shared by all instances during deploy. Prevents concurrent migrate/seed on Vercel.
+    private const long SeedLockId = 7_283_910_264_001;
+
     public static async Task SeedAsync(IServiceProvider services, ILogger logger)
     {
         using var scope = services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<PosDbContext>();
 
-        // Opt-in for hosted demos. Deliberately outside the try/catch below:
-        // a failed migration must stop startup instead of leaving an empty database.
-        if (string.Equals(Environment.GetEnvironmentVariable("APPLY_MIGRATIONS"), "true", StringComparison.OrdinalIgnoreCase))
+        var applyMigrations = string.Equals(
+            Environment.GetEnvironmentVariable("APPLY_MIGRATIONS"), "true", StringComparison.OrdinalIgnoreCase);
+
+        DatabaseGate? gate = null;
+        if (db.Database.IsNpgsql())
         {
-            await db.Database.MigrateAsync();
-            logger.LogInformation("Database migrations applied.");
+            try
+            {
+                gate = await DatabaseGate.AcquireAsync(db.Database.GetConnectionString(), logger);
+            }
+            catch (Exception exception) when (!applyMigrations)
+            {
+                logger.LogWarning(exception, "Database seeding skipped; database is not reachable.");
+                return;
+            }
         }
 
         try
         {
+            // Deliberately outside the best-effort catch below: a failed migration must
+            // stop startup instead of leaving the API running against an empty database.
+            if (applyMigrations)
+            {
+                await db.Database.MigrateAsync();
+                logger.LogInformation("Database migrations applied.");
+            }
+
             await SeedManagerAsync(db, logger);
             await SeedDemoDataAsync(db, logger);
         }
-        catch (Exception exception)
+        catch (Exception exception) when (!applyMigrations)
         {
             logger.LogWarning(exception, "Database seeding skipped; database is not reachable.");
+        }
+        finally
+        {
+            if (gate is not null)
+            {
+                await gate.DisposeAsync();
+            }
         }
     }
 
@@ -105,5 +133,50 @@ public static class DbSeeder
         }
 
         await db.SaveChangesAsync();
+    }
+
+    private sealed class DatabaseGate : IAsyncDisposable
+    {
+        private readonly NpgsqlConnection _connection;
+
+        private DatabaseGate(NpgsqlConnection connection) => _connection = connection;
+
+        public static async Task<DatabaseGate> AcquireAsync(string? connectionString, ILogger logger)
+        {
+            if (string.IsNullOrWhiteSpace(connectionString))
+            {
+                throw new InvalidOperationException("DATABASE_URL is not set.");
+            }
+
+            var connection = new NpgsqlConnection(connectionString);
+            try
+            {
+                await connection.OpenAsync();
+                await using var command = connection.CreateCommand();
+                command.CommandText = $"SELECT pg_advisory_lock({SeedLockId});";
+                await command.ExecuteNonQueryAsync();
+                logger.LogInformation("Database seed lock acquired.");
+                return new DatabaseGate(connection);
+            }
+            catch
+            {
+                await connection.DisposeAsync();
+                throw;
+            }
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            try
+            {
+                await using var command = _connection.CreateCommand();
+                command.CommandText = $"SELECT pg_advisory_unlock({SeedLockId});";
+                await command.ExecuteNonQueryAsync();
+            }
+            finally
+            {
+                await _connection.DisposeAsync();
+            }
+        }
     }
 }

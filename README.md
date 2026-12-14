@@ -63,41 +63,53 @@ Origin yang diizinkan (lihat `src/Pos.Api/appsettings.json`):
 
 SignalR memakai credentials, jadi origin harus eksplisit (tidak boleh `*`).
 
-## Deploy Railway (demo)
+## Deploy Vercel (demo)
 
-`Dockerfile` + `railway.json` sudah disiapkan. Railway membangun image .NET 10, bind ke `$PORT` yang di-inject, dan healthcheck di `/health`.
+Vercel tidak punya runtime .NET first-party, tapi **Container Runtime** menjalankan `Dockerfile` di root sebagai Vercel Function. `Dockerfile` sudah disiapkan; tidak perlu `vercel.json` untuk project baru — Vercel mendeteksi container otomatis. Kalau project sudah terdeteksi framework lain:
 
-1. Buat project Railway → **Empty Project**.
-2. **Add Service → GitHub Repo** → pilih repo ini. Railway memakai `Dockerfile` dari `railway.json`.
-3. **New → Database → Add PostgreSQL**, lalu **Connect** ke service API supaya `DATABASE_URL` ter-inject otomatis.
-4. Set Variables di service API:
+```powershell
+vercel project update --framework container --yes
+```
+
+1. Import repo ini sebagai **Vercel project baru** (Framework: Container).
+2. Tambah Postgres (Marketplace/eksternal) dan Redis (disarankan Upstash).
+3. Set Environment Variables di project:
 
    | Variable | Nilai demo |
    |---|---|
-   | `DATABASE_URL` | otomatis dari Postgres |
+   | `DATABASE_URL` | pooled Postgres URL. `DATABASE_URL`, bukan `POSTGRES_URL` |
+   | `PORT` | `8080` — Vercel default routing ke 80; image non-root |
    | `JWT_KEY` | random, minimal 32 karakter |
    | `MANAGER_EMAIL` / `MANAGER_PASSWORD` | kredensial manager demo |
    | `PAYMENT_WEBHOOK_SECRET` | random; wajib karena image berjalan sebagai `Production` |
    | `PAYMENT_PROVIDER` | `Simulated` |
    | `SEED_DEMO_DATA` | `true` — isi kategori/menu/6 meja saat database kosong |
-   | `APPLY_MIGRATIONS` | `true` — jalankan migration saat startup |
+   | `APPLY_MIGRATIONS` | `true` — migration + seed dilindungi advisory lock Postgres |
    | `ENABLE_SWAGGER` | `true` — opsional, demo saja |
+   | `REDIS_CONNECTION_STRING` | endpoint TCP Redis: `host:port,password=...,ssl=true` |
 
-5. Deploy, lalu tes `https://<app>.up.railway.app/health` dan `/swagger`.
-6. Frontend Vercel: set `VITE_API_URL=https://<app>.up.railway.app`.
+   `REDIS_CONNECTION_STRING` memakai format StackExchange.Redis. REST URL/token dari Upstash tidak cukup — ambil Redis URL/TCP endpoint dari dashboard.
 
-Alternatif tanpa `APPLY_MIGRATIONS` (CLI sudah `railway link`):
+4. Deploy, lalu tes `https://<app>.vercel.app/health` dan `/swagger`.
+5. Frontend `https://pos-modern.vercel.app`: set `VITE_API_URL=https://<app>.vercel.app`.
+
+Alternatif migrasi lewat CLI (tanpa `APPLY_MIGRATIONS`):
 
 ```powershell
-railway run dotnet ef database update --project src/Pos.Infrastructure --startup-project src/Pos.Api
+vercel env pull .env.local
+dotnet ef database update --project src/Pos.Infrastructure --startup-project src/Pos.Api
 ```
 
-Catatan Railway:
+Catatan Vercel:
 
-- Free plan: service sleep setelah 5–10 menit tanpa traffic keluar; request pertama membangunkan container. WebSocket cashier yang aktif menahan sleep. Hobby ($5/bln) always-on. Managed database kemungkinan baru tersedia di Hobby — cek saat membuat database.
-- Migration gagal = container berhenti, bukan API dengan database kosong.
-- CORS tetap dua origin. Preview Vercel selain `https://pos-modern.vercel.app` ditolak; tambahkan origin lewat `Frontend:AllowedOrigins` kalau diperlukan.
-- SignalR aman di satu replica. Scale lebih dari satu replica butuh Redis backplane.
+- Container Runtime masih Beta. Image di-build Vercel, tidak butuh Docker lokal.
+- Function scale-to-zero setelah 5 menit di Production (30 detik di Preview). Request pertama cold. Websocket cashier aktif menahan instance tetap hidup.
+- WebSocket didukung, tapi putus di max duration (Hobby 300s). Client SignalR auto-reconnect; `PosHub.OnConnectedAsync` mengulang join group `cashier`.
+- Tanpa `REDIS_CONNECTION_STRING`, broadcast mulai dari instance berbeda tidak sampai ke cashier. Set Redis untuk demo multi-instance.
+- Migration gagal = startup gagal, bukan API dengan database kosong. Advisory lock mencegah dua instance migrate/seed bersamaan.
+- TLS ditangani edge; `UseHttpsRedirection` hanya aktif di Development.
+- Limit body/response 4.5 MB — cukup untuk endpoint POS ini.
+- CORS tetap dua origin. Preview selain `https://pos-modern.vercel.app` ditolak; tambahkan via `Frontend:AllowedOrigins` kalau perlu.
 
 ## Endpoint utama
 

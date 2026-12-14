@@ -21,7 +21,7 @@ var builder = WebApplication.CreateBuilder(args);
 // Local development only: .env is gitignored and may live at the repository root.
 DotEnv.LoadUpwards(builder.Environment.ContentRootPath);
 
-// Railway injects PORT. Bind to it when present so the container health check works.
+// Vercel injects PORT. Bind to it so the container receives traffic.
 if (int.TryParse(Environment.GetEnvironmentVariable("PORT"), out var port) && port is > 0 and < 65536)
 {
     builder.WebHost.UseUrls($"http://+:{port}");
@@ -33,7 +33,16 @@ builder.Services.AddPosInfrastructure();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ICurrentUser, CurrentUser>();
 builder.Services.AddSingleton<IPosRealtimeNotifier, SignalRPosNotifier>();
-builder.Services.AddSignalR();
+
+var signalR = builder.Services.AddSignalR();
+
+// Vercel instances are ephemeral and broadcasts may originate on a different instance.
+// Set REDIS_CONNECTION_STRING (StackExchange.Redis format) to enable the backplane.
+var redisConnection = Environment.GetEnvironmentVariable("REDIS_CONNECTION_STRING");
+if (!string.IsNullOrWhiteSpace(redisConnection))
+{
+    signalR.AddStackExchangeRedis(redisConnection);
+}
 
 builder.Services.AddSingleton(new ReceiptOptions
 {
@@ -159,7 +168,12 @@ if (enableSwagger)
     });
 }
 
-app.UseHttpsRedirection();
+// Vercel terminates TLS at the edge; redirecting here would loop. Local dev still redirects.
+if (app.Environment.IsDevelopment())
+{
+    app.UseHttpsRedirection();
+}
+
 app.UseCors("Frontend");
 app.UseAuthentication();
 app.UseAuthorization();
