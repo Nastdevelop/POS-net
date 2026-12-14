@@ -13,6 +13,14 @@ public static class DbSeeder
         using var scope = services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<PosDbContext>();
 
+        // Opt-in for hosted demos. Deliberately outside the try/catch below:
+        // a failed migration must stop startup instead of leaving an empty database.
+        if (string.Equals(Environment.GetEnvironmentVariable("APPLY_MIGRATIONS"), "true", StringComparison.OrdinalIgnoreCase))
+        {
+            await db.Database.MigrateAsync();
+            logger.LogInformation("Database migrations applied.");
+        }
+
         try
         {
             await SeedManagerAsync(db, logger);

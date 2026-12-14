@@ -63,6 +63,42 @@ Origin yang diizinkan (lihat `src/Pos.Api/appsettings.json`):
 
 SignalR memakai credentials, jadi origin harus eksplisit (tidak boleh `*`).
 
+## Deploy Railway (demo)
+
+`Dockerfile` + `railway.json` sudah disiapkan. Railway membangun image .NET 10, bind ke `$PORT` yang di-inject, dan healthcheck di `/health`.
+
+1. Buat project Railway → **Empty Project**.
+2. **Add Service → GitHub Repo** → pilih repo ini. Railway memakai `Dockerfile` dari `railway.json`.
+3. **New → Database → Add PostgreSQL**, lalu **Connect** ke service API supaya `DATABASE_URL` ter-inject otomatis.
+4. Set Variables di service API:
+
+   | Variable | Nilai demo |
+   |---|---|
+   | `DATABASE_URL` | otomatis dari Postgres |
+   | `JWT_KEY` | random, minimal 32 karakter |
+   | `MANAGER_EMAIL` / `MANAGER_PASSWORD` | kredensial manager demo |
+   | `PAYMENT_WEBHOOK_SECRET` | random; wajib karena image berjalan sebagai `Production` |
+   | `PAYMENT_PROVIDER` | `Simulated` |
+   | `SEED_DEMO_DATA` | `true` — isi kategori/menu/6 meja saat database kosong |
+   | `APPLY_MIGRATIONS` | `true` — jalankan migration saat startup |
+   | `ENABLE_SWAGGER` | `true` — opsional, demo saja |
+
+5. Deploy, lalu tes `https://<app>.up.railway.app/health` dan `/swagger`.
+6. Frontend Vercel: set `VITE_API_URL=https://<app>.up.railway.app`.
+
+Alternatif tanpa `APPLY_MIGRATIONS` (CLI sudah `railway link`):
+
+```powershell
+railway run dotnet ef database update --project src/Pos.Infrastructure --startup-project src/Pos.Api
+```
+
+Catatan Railway:
+
+- Free plan: service sleep setelah 5–10 menit tanpa traffic keluar; request pertama membangunkan container. WebSocket cashier yang aktif menahan sleep. Hobby ($5/bln) always-on. Managed database kemungkinan baru tersedia di Hobby — cek saat membuat database.
+- Migration gagal = container berhenti, bukan API dengan database kosong.
+- CORS tetap dua origin. Preview Vercel selain `https://pos-modern.vercel.app` ditolak; tambahkan origin lewat `Frontend:AllowedOrigins` kalau diperlukan.
+- SignalR aman di satu replica. Scale lebih dari satu replica butuh Redis backplane.
+
 ## Endpoint utama
 
 Semua endpoint di bawah prefix `/api/v1`.

@@ -21,6 +21,12 @@ var builder = WebApplication.CreateBuilder(args);
 // Local development only: .env is gitignored and may live at the repository root.
 DotEnv.LoadUpwards(builder.Environment.ContentRootPath);
 
+// Railway injects PORT. Bind to it when present so the container health check works.
+if (int.TryParse(Environment.GetEnvironmentVariable("PORT"), out var port) && port is > 0 and < 65536)
+{
+    builder.WebHost.UseUrls($"http://+:{port}");
+}
+
 builder.Services.AddPosApplication();
 builder.Services.AddPosInfrastructure();
 
@@ -139,7 +145,10 @@ if (gatewayOptions.IsDefaultDevelopmentSecret)
 
 app.UseMiddleware<ExceptionHandlingMiddleware>();
 
-if (app.Environment.IsDevelopment())
+var enableSwagger = app.Environment.IsDevelopment() ||
+                    string.Equals(Environment.GetEnvironmentVariable("ENABLE_SWAGGER"), "true", StringComparison.OrdinalIgnoreCase);
+
+if (enableSwagger)
 {
     app.UseSwagger();
     app.UseSwaggerUI(options =>
