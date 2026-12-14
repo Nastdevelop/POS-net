@@ -78,14 +78,14 @@ vercel project update --framework container --yes
    | Variable | Nilai demo |
    |---|---|
    | `DATABASE_URL` | pooled Postgres URL. `DATABASE_URL`, bukan `POSTGRES_URL` |
-   | `PORT` | `8080` — Vercel default routing ke 80; image non-root |
+   | `PORT` | opsional; default Vercel 80 sudah didukung image |
    | `JWT_KEY` | random, minimal 32 karakter |
    | `MANAGER_EMAIL` / `MANAGER_PASSWORD` | kredensial manager demo |
    | `PAYMENT_WEBHOOK_SECRET` | random; wajib karena image berjalan sebagai `Production` |
    | `PAYMENT_PROVIDER` | `Simulated` |
    | `SEED_DEMO_DATA` | `true` — isi kategori/menu/6 meja saat database kosong |
    | `APPLY_MIGRATIONS` | `true` — migration + seed dilindungi advisory lock Postgres |
-   | `ENABLE_SWAGGER` | `true` — opsional, demo saja |
+   | `ENABLE_SWAGGER` | default aktif di demo; set `false` untuk matikan |
    | `REDIS_CONNECTION_STRING` | endpoint TCP Redis: `host:port,password=...,ssl=true` |
 
    `REDIS_CONNECTION_STRING` memakai format StackExchange.Redis. REST URL/token dari Upstash tidak cukup — ambil Redis URL/TCP endpoint dari dashboard.

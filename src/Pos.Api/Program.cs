@@ -154,8 +154,11 @@ if (gatewayOptions.IsDefaultDevelopmentSecret)
 
 app.UseMiddleware<ExceptionHandlingMiddleware>();
 
+// Demo default: Swagger is on unless explicitly disabled. Edge 404s caused by a
+// missing env flag are harder to debug than an exposed demo API.
+var swaggerFlag = Environment.GetEnvironmentVariable("ENABLE_SWAGGER")?.Trim();
 var enableSwagger = app.Environment.IsDevelopment() ||
-                    string.Equals(Environment.GetEnvironmentVariable("ENABLE_SWAGGER"), "true", StringComparison.OrdinalIgnoreCase);
+                    !string.Equals(swaggerFlag, "false", StringComparison.OrdinalIgnoreCase);
 
 if (enableSwagger)
 {
