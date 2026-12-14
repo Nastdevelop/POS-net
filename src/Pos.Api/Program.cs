@@ -18,10 +18,52 @@ using Pos.Infrastructure.Persistence;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// StackExchange.Redis accepts host:port,password=..., while hosts such as Render
+// inject redis:// URLs. Normalize both forms.
+static string? NormalizeRedisConnection(string? value)
+{
+    if (string.IsNullOrWhiteSpace(value))
+    {
+        return null;
+    }
+
+    var connection = value.Trim();
+    if (!connection.StartsWith("redis://", StringComparison.OrdinalIgnoreCase) &&
+        !connection.StartsWith("rediss://", StringComparison.OrdinalIgnoreCase))
+    {
+        return connection.Contains("abortConnect=", StringComparison.OrdinalIgnoreCase)
+            ? connection
+            : $"{connection},abortConnect=false";
+    }
+
+    var uri = new Uri(connection);
+    var password = uri.UserInfo.Length == 0
+        ? null
+        : Uri.UnescapeDataString(uri.UserInfo.Split(':', 2).Last());
+
+    var parts = new List<string> { $"{uri.Host}:{(uri.IsDefaultPort ? 6379 : uri.Port)}" };
+    if (!string.IsNullOrEmpty(password))
+    {
+        parts.Add($"password={password}");
+    }
+
+    if (uri.Scheme.Equals("rediss", StringComparison.OrdinalIgnoreCase))
+    {
+        parts.Add("ssl=true");
+    }
+
+    if (!connection.Contains("abortConnect=", StringComparison.OrdinalIgnoreCase))
+    {
+        parts.Add("abortConnect=false");
+    }
+
+    return string.Join(',', parts);
+}
+
 // Local development only: .env is gitignored and may live at the repository root.
 DotEnv.LoadUpwards(builder.Environment.ContentRootPath);
 
-// Vercel injects PORT. Bind to it so the container receives traffic.
+// Render injects PORT (default 10000). Bind to it so the service receives traffic.
 if (int.TryParse(Environment.GetEnvironmentVariable("PORT"), out var port) && port is > 0 and < 65536)
 {
     builder.WebHost.UseUrls($"http://+:{port}");
@@ -36,10 +78,12 @@ builder.Services.AddSingleton<IPosRealtimeNotifier, SignalRPosNotifier>();
 
 var signalR = builder.Services.AddSignalR();
 
-// Vercel instances are ephemeral and broadcasts may originate on a different instance.
-// Set REDIS_CONNECTION_STRING (StackExchange.Redis format) to enable the backplane.
-var redisConnection = Environment.GetEnvironmentVariable("REDIS_CONNECTION_STRING");
-if (!string.IsNullOrWhiteSpace(redisConnection))
+// Multiple instances need a backplane so broadcasts reach every cashier.
+// Accepts REDIS_CONNECTION_STRING or a host-injected REDIS_URL.
+var redisConnection = NormalizeRedisConnection(
+    Environment.GetEnvironmentVariable("REDIS_CONNECTION_STRING") ??
+    Environment.GetEnvironmentVariable("REDIS_URL"));
+if (redisConnection is not null)
 {
     signalR.AddStackExchangeRedis(redisConnection);
 }
@@ -171,7 +215,7 @@ if (enableSwagger)
     });
 }
 
-// Vercel terminates TLS at the edge; redirecting here would loop. Local dev still redirects.
+// Render terminates TLS at the load balancer; redirecting here would loop. Local dev still redirects.
 if (app.Environment.IsDevelopment())
 {
     app.UseHttpsRedirection();

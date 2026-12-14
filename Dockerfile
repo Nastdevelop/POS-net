@@ -24,6 +24,7 @@ EXPOSE 8080
 
 COPY --from=build /app/publish .
 
-# Vercel routes to port 80 by default. Keep root so Kestrel can bind it;
-# setting PORT=8080 in Vercel also works.
+RUN groupadd -r appuser && useradd -r -g appuser appuser
+USER appuser
+
 ENTRYPOINT ["dotnet", "Pos.Api.dll"]

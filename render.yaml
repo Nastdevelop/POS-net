@@ -1,0 +1,55 @@
+services:
+  - type: web
+    name: restaurant-pos-api
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: restaurant-pos-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: restaurant-pos-redis
+          property: connectionString
+      - key: JWT_KEY
+        generateValue: true
+      - key: JWT_ISSUER
+        value: restaurant-pos
+      - key: JWT_AUDIENCE
+        value: restaurant-pos-client
+      - key: JWT_EXPIRES_MINUTES
+        value: "60"
+      - key: MANAGER_EMAIL
+        sync: false
+      - key: MANAGER_PASSWORD
+        sync: false
+      - key: MANAGER_NAME
+        value: Manager
+      - key: PAYMENT_PROVIDER
+        value: Simulated
+      - key: PAYMENT_WEBHOOK_SECRET
+        generateValue: true
+      - key: SEED_DEMO_DATA
+        value: "true"
+      - key: APPLY_MIGRATIONS
+        value: "true"
+      - key: ENABLE_SWAGGER
+        value: "true"
+
+  - type: keyvalue
+    name: restaurant-pos-redis
+    plan: free
+    region: singapore
+    ipAllowList: []
+
+databases:
+  - name: restaurant-pos-db
+    plan: free
+    region: singapore
+    databaseName: restaurant_pos

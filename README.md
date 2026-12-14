@@ -63,53 +63,48 @@ Origin yang diizinkan (lihat `src/Pos.Api/appsettings.json`):
 
 SignalR memakai credentials, jadi origin harus eksplisit (tidak boleh `*`).
 
-## Deploy Vercel (demo)
+## Deploy Render (demo)
 
-Vercel tidak punya runtime .NET first-party, tapi **Container Runtime** menjalankan `Dockerfile` di root sebagai Vercel Function. `Dockerfile` sudah disiapkan; tidak perlu `vercel.json` untuk project baru — Vercel mendeteksi container otomatis. Kalau project sudah terdeteksi framework lain:
+`render.yaml` menyiapkan semuanya: web service Docker, Render Postgres, dan Render Key Value (Redis) di region `singapore`.
+
+1. Render Dashboard → **New → Blueprint** → connect repo GitHub `POS-net` → pilih branch `main` → **Apply**.
+2. Render akan meminta `MANAGER_EMAIL` dan `MANAGER_PASSWORD` (`sync: false`). `JWT_KEY` dan `PAYMENT_WEBHOOK_SECRET` dibuat otomatis (`generateValue`).
+3. Deploy selesai, tes `https://restaurant-pos-api.onrender.com/health` dan `/swagger`.
+4. Frontend `https://pos-modern.vercel.app`: set `VITE_API_URL=https://restaurant-pos-api.onrender.com`.
+
+Variabel utama dari Blueprint:
+
+| Variable | Sumber |
+|---|---|
+| `DATABASE_URL` | otomatis dari `restaurant-pos-db` |
+| `REDIS_URL` | otomatis dari `restaurant-pos-redis`; `redis://` dinormalisasi aplikasi |
+| `PORT` | Render inject `10000`; aplikasi bind ke sana |
+| `JWT_KEY` / `PAYMENT_WEBHOOK_SECRET` | generated, jangan hardcoded |
+| `MANAGER_EMAIL` / `MANAGER_PASSWORD` | diisi saat apply Blueprint |
+| `PAYMENT_PROVIDER` | `Simulated` |
+| `SEED_DEMO_DATA` / `APPLY_MIGRATIONS` | `true` — isi data demo + migration saat start |
+| `ENABLE_SWAGGER` | `true` — default aktif di demo |
+
+Validasi Blueprint lokal (opsional, butuh Render CLI ≥2.7):
 
 ```powershell
-vercel project update --framework container --yes
+render blueprints validate render.yaml
 ```
 
-1. Import repo ini sebagai **Vercel project baru** (Framework: Container).
-2. Tambah Postgres (Marketplace/eksternal) dan Redis (disarankan Upstash).
-3. Set Environment Variables di project:
-
-   | Variable | Nilai demo |
-   |---|---|
-   | `DATABASE_URL` | pooled Postgres URL. `DATABASE_URL`, bukan `POSTGRES_URL` |
-   | `PORT` | opsional; default Vercel 80 sudah didukung image |
-   | `JWT_KEY` | random, minimal 32 karakter |
-   | `MANAGER_EMAIL` / `MANAGER_PASSWORD` | kredensial manager demo |
-   | `PAYMENT_WEBHOOK_SECRET` | random; wajib karena image berjalan sebagai `Production` |
-   | `PAYMENT_PROVIDER` | `Simulated` |
-   | `SEED_DEMO_DATA` | `true` — isi kategori/menu/6 meja saat database kosong |
-   | `APPLY_MIGRATIONS` | `true` — migration + seed dilindungi advisory lock Postgres |
-   | `ENABLE_SWAGGER` | default aktif di demo; set `false` untuk matikan |
-   | `REDIS_CONNECTION_STRING` | endpoint TCP Redis: `host:port,password=...,ssl=true` |
-
-   `REDIS_CONNECTION_STRING` memakai format StackExchange.Redis. REST URL/token dari Upstash tidak cukup — ambil Redis URL/TCP endpoint dari dashboard.
-
-4. Deploy, lalu tes `https://<app>.vercel.app/health` dan `/swagger`.
-5. Frontend `https://pos-modern.vercel.app`: set `VITE_API_URL=https://<app>.vercel.app`.
-
-Alternatif migrasi lewat CLI (tanpa `APPLY_MIGRATIONS`):
+Migrasi manual tanpa `APPLY_MIGRATIONS`:
 
 ```powershell
-vercel env pull .env.local
 dotnet ef database update --project src/Pos.Infrastructure --startup-project src/Pos.Api
 ```
 
-Catatan Vercel:
+Catatan Render:
 
-- Container Runtime masih Beta. Image di-build Vercel, tidak butuh Docker lokal.
-- Function scale-to-zero setelah 5 menit di Production (30 detik di Preview). Request pertama cold. Websocket cashier aktif menahan instance tetap hidup.
-- WebSocket didukung, tapi putus di max duration (Hobby 300s). Client SignalR auto-reconnect; `PosHub.OnConnectedAsync` mengulang join group `cashier`.
-- Tanpa `REDIS_CONNECTION_STRING`, broadcast mulai dari instance berbeda tidak sampai ke cashier. Set Redis untuk demo multi-instance.
-- Migration gagal = startup gagal, bukan API dengan database kosong. Advisory lock mencegah dua instance migrate/seed bersamaan.
-- TLS ditangani edge; `UseHttpsRedirection` hanya aktif di Development.
-- Limit body/response 4.5 MB — cukup untuk endpoint POS ini.
-- CORS tetap dua origin. Preview selain `https://pos-modern.vercel.app` ditolak; tambahkan via `Frontend:AllowedOrigins` kalau perlu.
+- Free web service mati setelah 15 menit tanpa traffic (HTTP/WebSocket). Request pertama butuh ±1 menit untuk bangun. Websocket cashier aktif menahan service tetap hidup.
+- Free Postgres: 1 GB, kadaluarsa 30 hari setelah dibuat, tanpa backup dan connection pooling. Upgrade ke paid untuk demo jangka panjang.
+- WebSocket didukung native. Redis backplane aktif lewat `REDIS_URL` supaya broadcast antar instance sampai.
+- Migration gagal = startup gagal, bukan API dengan database kosong. Advisory lock mencegah migrate/seed ganda.
+- TLS diterminasi load balancer; `UseHttpsRedirection` hanya aktif di Development.
+- CORS tetap dua origin. Frontend Vercel preview selain `https://pos-modern.vercel.app` ditolak; tambahkan via `Frontend:AllowedOrigins` kalau perlu.
 
 ## Endpoint utama
 

@@ -9,7 +9,7 @@ namespace Pos.Infrastructure.Persistence;
 
 public static class DbSeeder
 {
-    // Shared by all instances during deploy. Prevents concurrent migrate/seed on Vercel.
+    // Shared by all instances during deploy. Prevents concurrent migrate/seed.
     private const long SeedLockId = 7_283_910_264_001;
 
     public static async Task SeedAsync(IServiceProvider services, ILogger logger)
